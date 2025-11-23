@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Medicine Reminder</title>
+
+  <!-- PWA Manifest -->
+  <link rel="manifest" href="manifest.json">
+
+  <!-- Service Worker Registration -->
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("service-worker.js")
+        .then(() => console.log("Service Worker Registered"))
+        .catch(err => console.log("Service Worker registration failed: ", err));
+    }
+  </script>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Georgia, 'Times New Roman', Times, serif;
+      background-color: #e6f5f9;
+      background-image: url(https://img.pikbest.com/wp/202343/light-blue-textured-background-decorative-with-a-texture-of-flowers_9971486.jpg!w700wp);
+      background-size: cover;
+    }
+
+    header {
+      background-color: #1c2f30;
+      color: #e6f5f9;
+      text-align: center;
+      padding: 20px;
+    }
+
+    #clock {
+      font-size: 22px;
+      margin-top: 10px;
+      color: #e6f5f9;
+    }
+
+    main {
+      padding: 30px;
+    }
+
+    .form-section, .list-section {
+      background-color: #ffffff;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 30px;
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+    }
+
+    label {
+      display: block;
+      margin-top: 15px;
+      font-weight: bold;
+    }
+
+    input[type="text"], input[type="time"] {
+      width: 100%;
+      padding: 10px;
+      margin-top: 5px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+    }
+
+    button {
+      margin-top: 20px;
+      background-color: #000000;
+      color: #e6f5f9;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    ul {
+      list-style: none;
+      padding-left: 0;
+    }
+
+    ul li {
+      background-color: #e6f5f9;
+      border: 1px solid #000000;
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .toggle {
+      padding: 6px 12px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    .on { background-color: green; color: white; }
+    .off { background-color: gray; color: white; }
+
+    footer {
+      background-color: #000000;
+      color: #e6f5f9;
+      text-align: center;
+      padding: 15px;
+    }
+
+    .modal {
+      display: none;
+      position: fixed;
+      z-index: 999;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0,0,0,0.6);
+    }
+
+    .modal-content {
+      background-color: white;
+      margin: 15% auto;
+      padding: 20px;
+      border-radius: 12px;
+      width: 80%;
+      max-width: 400px;
+      text-align: center;
+      box-shadow: 0 0 20px #000;
+    }
+
+    .alarm-icon {
+      font-size: 50px;
+      color: red;
+    }
+
+    .close-btn {
+      margin-top: 15px;
+      background: red;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Medicine Reminder</h1>
+    <div id="clock"></div>
+  </header>
+
+  <main>
+    <section class="form-section">
+      <h2>Add Medicine</h2>
+
+      <form id="medicineForm">
+        <label>Medicine Name:</label>
+        <input type="text" id="name" required>
+
+        <label>Dosage:</label>
+        <input type="text" id="dosage" required>
+
+        <label>Time:</label>
+        <input type="time" id="time" required>
+
+        <label>Select Days:</label>
+        <div>
+          <input type="checkbox" name="days" value="Monday"> Monday
+          <input type="checkbox" name="days" value="Tuesday"> Tuesday
+          <input type="checkbox" name="days" value="Wednesday"> Wednesday
+          <input type="checkbox" name="days" value="Thursday"> Thursday
+          <input type="checkbox" name="days" value="Friday"> Friday
+          <input type="checkbox" name="days" value="Saturday"> Saturday
+          <input type="checkbox" name="days" value="Sunday"> Sunday
+        </div>
+
+        <button type="submit">Add Medicine</button>
+      </form>
+    </section>
+
+    <section class="list-section">
+      <h2>Medicine List</h2>
+      <ul id="medicineList"></ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>&copy; 2025 Medicine Reminder App</p>
+  </footer>
+
+  <!--Alarm Modal-->
+  <div id="alarmModal" class="modal">
+    <div class="modal-content">
+      <div class="alarm-icon">⏰</div>
+      <h3 id="modalMedicine"></h3>
+      <p id="modalDosage"></p>
+      <p id="modalTime"></p>
+      <button class="close-btn" onclick="closeModal()">Close</button>
+    </div>
+  </div>
+
+  <!--Sound-->
+  <audio id="alarmSound" src="alarm.mp3" preload="auto" loop></audio>
+
+  <script>
+    const form = document.getElementById('medicineForm');
+    const list = document.getElementById('medicineList');
+    const alarms = [];
+
+    // Clock
+    function updateClock() {
+      const now = new Date();
+      document.getElementById('clock').textContent = 
+        "Current Time: " + now.toLocaleTimeString();
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // Notification function
+    function showNotification(title, body) {
+      if (Notification.permission === "granted") {
+        navigator.serviceWorker.ready.then(reg => {
+          reg.showNotification(title, {
+            body,
+            icon: "icon.jpg",
+            vibrate: [200, 100, 200],
+            requireInteraction: true
+          });
+        });
+      }
+    }
+
+    if (Notification.permission !== "granted") {
+      Notification.requestPermission();
+    }
+
+    // Add Medicine
+    form.addEventListener('submit', function(event) {
+      event.preventDefault();
+
+      const name = document.getElementById('name').value;
+      const dosage = document.getElementById('dosage').value;
+      const time = document.getElementById('time').value;
+
+      const days = Array.from(
+        document.querySelectorAll('input[name="days"]:checked')
+      ).map(cb => cb.value);
+
+      const alarm = { name, dosage, time, days, triggeredToday: false, active: true };
+      alarms.push(alarm);
+
+      const li = document.createElement('li');
+      li.innerHTML = `<div><strong>${name}</strong> - ${dosage} at ${time} (${days.join(", ")})</div>`;
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.textContent = 'ON';
+      toggleBtn.className = 'toggle on';
+
+      toggleBtn.onclick = () => {
+        alarm.active = !alarm.active;
+        toggleBtn.textContent = alarm.active ? 'ON' : 'OFF';
+        toggleBtn.className = alarm.active ? 'toggle on' : 'toggle off';
+      };
+
+      li.appendChild(toggleBtn);
+      list.appendChild(li);
+      form.reset();
+    });
+
+    // Modal
+    function showModal(name, dosage, time) {
+      document.getElementById('modalMedicine').textContent = `Take: ${name}`;
+      document.getElementById('modalDosage').textContent = `Dosage: ${dosage}`;
+      document.getElementById('modalTime').textContent = `Time: ${time}`;
+      document.getElementById('alarmModal').style.display = 'block';
+
+      const sound = document.getElementById("alarmSound");
+      sound.currentTime = 0;
+      sound.play();
+    }
+
+    function closeModal() {
+      document.getElementById('alarmModal').style.display = 'none';
+      const sound = document.getElementById("alarmSound");
+      sound.pause();
+      sound.currentTime = 0;
+    }
+
+    // Alarm checking
+    setInterval(() => {
+      const now = new Date();
+      const currentTime = now.toTimeString().slice(0, 5);
+      const today = now.toLocaleString('en-US', { weekday: 'long' });
+
+      alarms.forEach(alarm => {
+        if (!alarm.active) return;
+
+        if (now.getHours() === 0 && now.getMinutes() === 0)
+          alarm.triggeredToday = false;
+
+        if (alarm.days.includes(today) &&
+            alarm.time === currentTime &&
+            !alarm.triggeredToday) 
+        {
+          showModal(alarm.name, alarm.dosage, alarm.time);
+          showNotification("Medicine Reminder", `Time for: ${alarm.name} - ${alarm.dosage}`);
+          alarm.triggeredToday = true;
+        }
+      });
+    }, 1000);
+  </script>
+</body>
+</html>
